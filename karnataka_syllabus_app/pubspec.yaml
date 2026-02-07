@@ -1,0 +1,5 @@
+   flutter:
+     assets:
+       - assets/images/
+       - assets/fonts/
+       - assets/audio/
