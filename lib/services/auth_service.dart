@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -53,6 +54,7 @@ class MemoryAuthTokenStore implements AuthTokenStore {
 
 class AuthService extends ChangeNotifier {
   static final AuthService instance = AuthService._();
+  static const _requestTimeout = Duration(seconds: 20);
 
   final String baseUrl;
   final http.Client client;
@@ -161,10 +163,18 @@ class AuthService extends ChangeNotifier {
       if (token != null) headers['Authorization'] = 'Bearer $token';
       final encoded = body == null ? null : jsonEncode(body);
       return method == 'GET'
-          ? await client.get(uri, headers: headers)
-          : await client.post(uri, headers: headers, body: encoded);
-    } catch (_) {
-      throw const AuthServiceException('KAEdu backend is unavailable.');
+          ? await client.get(uri, headers: headers).timeout(_requestTimeout)
+          : await client
+                .post(uri, headers: headers, body: encoded)
+                .timeout(_requestTimeout);
+    } on TimeoutException {
+      throw const AuthServiceException(
+        'The request to KAEdu timed out. Please try again.',
+      );
+    } on http.ClientException {
+      throw const AuthServiceException(
+        'Could not reach KAEdu. Check your connection and try again.',
+      );
     }
   }
 
@@ -215,6 +225,9 @@ class AuthService extends ChangeNotifier {
           (jsonDecode(response.body) as Map<String, dynamic>)['error'];
       if (error is String && error.isNotEmpty) return error;
     } catch (_) {}
+    if (response.statusCode == 503) {
+      return 'Authentication service is temporarily unavailable. Please try again later.';
+    }
     return 'Authentication request failed. Please try again.';
   }
 

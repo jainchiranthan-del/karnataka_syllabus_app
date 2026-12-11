@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +22,17 @@ class SequenceClient extends http.BaseClient {
       headers: response.headers,
       request: request,
     );
+  }
+}
+
+class FailingClient extends http.BaseClient {
+  final Object error;
+
+  FailingClient(this.error);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    throw error;
   }
 }
 
@@ -49,6 +61,120 @@ void main() {
       throwsA(isA<AuthServiceException>()),
     );
     expect(client.requests, isEmpty);
+  });
+
+  test('signup uses the configured URL and expected JSON payload', () async {
+    final client = SequenceClient([
+      http.Response(
+        jsonEncode({
+          'data': {'token': 'session-token', 'student': studentJson()},
+        }),
+        201,
+      ),
+    ]);
+    final service = AuthService(
+      baseUrl: 'https://kaedu.example',
+      client: client,
+      tokenStore: MemoryAuthTokenStore(),
+    );
+
+    await service.signup(
+      name: ' Ananya Rao ',
+      email: ' ananya@example.com ',
+      password: 'temporary-password-123',
+      grade: ' Class 9 ',
+    );
+
+    final request = client.requests.single as http.Request;
+    expect(request.url.toString(), 'https://kaedu.example/api/v1/auth/signup');
+    expect(jsonDecode(request.body), {
+      'name': 'Ananya Rao',
+      'email': 'ananya@example.com',
+      'password': 'temporary-password-123',
+      'grade': 'Class 9',
+    });
+    expect(request.headers['content-type'], startsWith('application/json'));
+  });
+
+  test(
+    'signup keeps backend 503 responses distinct from connection errors',
+    () async {
+      final service = AuthService(
+        client: SequenceClient([
+          http.Response(
+            jsonEncode({'error': 'Authentication is not configured.'}),
+            503,
+          ),
+        ]),
+        tokenStore: MemoryAuthTokenStore(),
+      );
+
+      expect(
+        () => service.signup(
+          name: 'Ananya Rao',
+          email: 'ananya@example.com',
+          password: 'temporary-password-123',
+          grade: 'Class 9',
+        ),
+        throwsA(
+          predicate<AuthServiceException>(
+            (error) => error.message == 'Authentication is not configured.',
+          ),
+        ),
+      );
+    },
+  );
+
+  test('signup reports an unstructured 503 as temporary unavailability', () {
+    final service = AuthService(
+      client: SequenceClient([http.Response('upstream unavailable', 503)]),
+      tokenStore: MemoryAuthTokenStore(),
+    );
+
+    expect(
+      () => service.signup(
+        name: 'Ananya Rao',
+        email: 'ananya@example.com',
+        password: 'temporary-password-123',
+        grade: 'Class 9',
+      ),
+      throwsA(
+        predicate<AuthServiceException>(
+          (error) => error.message.contains('temporarily unavailable'),
+        ),
+      ),
+    );
+  });
+
+  test('signup reports network and timeout failures separately', () async {
+    AuthService serviceWithError(Object error) => AuthService(
+      client: FailingClient(error),
+      tokenStore: MemoryAuthTokenStore(),
+    );
+
+    Future<void> signup(AuthService service) => service.signup(
+      name: 'Ananya Rao',
+      email: 'ananya@example.com',
+      password: 'temporary-password-123',
+      grade: 'Class 9',
+    );
+
+    await expectLater(
+      signup(serviceWithError(http.ClientException('Failed to fetch'))),
+      throwsA(
+        predicate<AuthServiceException>(
+          (error) => error.message.contains('Could not reach KAEdu'),
+        ),
+      ),
+    );
+    await expectLater(
+      signup(serviceWithError(TimeoutException('timed out'))),
+      throwsA(
+        predicate<AuthServiceException>(
+          (error) => error.message.contains('timed out'),
+        ),
+      ),
+    );
   });
 
   test('login stores the session and authenticated student', () async {

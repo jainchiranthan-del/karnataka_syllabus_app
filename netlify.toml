@@ -7,6 +7,12 @@ FLUTTER_VERSION = "3.32.5"
 KAEdu_BACKEND_URL = "https://kaedu-backend-fresh.onrender.com"
 
 [[redirects]]
+from = "/api/*"
+to = "https://kaedu-backend-fresh.onrender.com/api/:splat"
+status = 200
+force = true
+
+[[redirects]]
 from = "/*"
 to = "/index.html"
 status = 200

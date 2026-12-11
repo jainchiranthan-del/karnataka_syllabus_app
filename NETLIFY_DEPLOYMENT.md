@@ -2,8 +2,10 @@
 
 The Git repository root is the Flutter application root. Netlify reads
 `netlify.toml`, installs the pinned Flutter SDK, and publishes `build/web`.
-The release build embeds the public backend base URL using Flutter's
-`--dart-define`; it does not embed API keys or database credentials.
+Production web requests use the site's origin; Netlify proxies `/api/*` to
+the public Render backend URL configured in `netlify.toml`. The build also
+passes `KAEdu_BACKEND_URL` through Flutter's `--dart-define`. No API keys or
+database credentials belong in the frontend.
 
 ## Before connecting Netlify
 
@@ -33,26 +35,26 @@ The release build embeds the public backend base URL using Flutter's
    declared textbook PDF assets, and uses the Netlify SPA rewrite for routes
    and refreshes.
 
-`KAEdu_BACKEND_URL` is a public service URL, not a credential. It is compiled
-into the web app. Any value passed with `--dart-define` is visible to users;
-never put a secret there.
+`KAEdu_BACKEND_URL` is a public service URL, not a credential. Values passed
+with `--dart-define` may be visible to users; never put a secret there.
 
-## Allow browser requests to the backend
+## API routing and CORS
 
-After Netlify assigns the site URL, copy its origin (for example,
-`https://your-site-name.netlify.app`) and add it to the backend's Render
-`CORS_ORIGINS` environment variable. Keep any existing allowed origins and
-separate origins with commas. Save the change and wait for the backend service
-to restart. This is required because the API uses an explicit CORS origin
-allowlist.
+Production web requests use the Netlify site's own origin. The `/api/*` proxy
+in `netlify.toml` forwards them to the Render backend before the SPA fallback,
+so browser API calls are same-origin and do not depend on adding the Netlify
+domain to Render's `CORS_ORIGINS` allowlist. Keep API keys, database URLs, and
+other secrets on the backend; do not put them in the proxy rule or frontend
+build variables.
 
 ## Verify the published site
 
 1. Open `https://kaedu-backend-fresh.onrender.com/health`; it should return a
    successful health response.
 2. Open the Netlify site and check sign-in or another backend-backed feature.
-   In browser developer tools, confirm its API requests reach the Render
-   hostname and are not blocked by CORS or mixed-content errors.
+   In browser developer tools, confirm API requests use the Netlify origin
+   under `/api/` and receive a response, rather than being blocked by CORS or
+   mixed-content errors.
 3. Open an in-app page using a direct URL and refresh it. The page should load
    rather than return a Netlify 404.
 4. Open a textbook PDF and confirm it loads. The PDFs are bundled in the

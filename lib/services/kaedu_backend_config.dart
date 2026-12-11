@@ -1,13 +1,14 @@
 import 'package:flutter/foundation.dart';
 
 class KaEduBackendConfig {
-  static const _configuredBaseUrl = String.fromEnvironment(
-    'KAEdu_BACKEND_URL',
-  );
+  static const _configuredBaseUrl = String.fromEnvironment('KAEdu_BACKEND_URL');
 
   const KaEduBackendConfig._();
 
   static String get baseUrl {
+    if (kIsWeb && kReleaseMode) {
+      return Uri.base.origin;
+    }
     if (_configuredBaseUrl.trim().isNotEmpty) {
       return _configuredBaseUrl.trim();
     }
