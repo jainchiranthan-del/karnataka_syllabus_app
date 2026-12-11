@@ -2,11 +2,14 @@ import 'package:flutter/foundation.dart';
 
 class KaEduBackendConfig {
   static const _configuredBaseUrl = String.fromEnvironment('KAEdu_BACKEND_URL');
+  static const _useNetlifyProxy = bool.fromEnvironment(
+    'KAEdu_USE_NETLIFY_PROXY',
+  );
 
   const KaEduBackendConfig._();
 
   static String get baseUrl {
-    if (kIsWeb && kReleaseMode) {
+    if (kIsWeb && kReleaseMode && _useNetlifyProxy) {
       return Uri.base.origin;
     }
     if (_configuredBaseUrl.trim().isNotEmpty) {

@@ -2,10 +2,11 @@
 
 The Git repository root is the Flutter application root. Netlify reads
 `netlify.toml`, installs the pinned Flutter SDK, and publishes `build/web`.
-Production web requests use the site's origin; Netlify proxies `/api/*` to
-the public Render backend URL configured in `netlify.toml`. The build also
-passes `KAEdu_BACKEND_URL` through Flutter's `--dart-define`. No API keys or
-database credentials belong in the frontend.
+The Netlify build opts production web requests into the site's origin;
+Netlify proxies `/api/*` to the public Render backend URL configured in
+`netlify.toml`. It passes `KAEdu_BACKEND_URL` and the Netlify-proxy flag
+through Flutter's `--dart-define`. No API keys or database credentials belong
+in the frontend.
 
 ## Before connecting Netlify
 
