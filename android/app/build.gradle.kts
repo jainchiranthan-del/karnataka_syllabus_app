@@ -1,12 +1,19 @@
+plugins {
+    id("com.android.application")
+    id("kotlin-android")
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
 import java.util.Properties
+import java.io.FileInputStream
 val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties()
 if (keystorePropertiesFile.exists()) {
-  keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
+  keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
 android {
-    namespace = "com.example.karnataka_syllabus_app"
+    namespace = "com.kaedu.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = "27.0.12077973" // add this line
 
@@ -21,7 +28,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.karnataka_syllabus_app"
+        applicationId = "com.kaedu.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -43,6 +50,9 @@ android {
     }
 
     buildTypes {
+        configureEach {
+            isShrinkResources = false
+        }
         release {
             // use signing config only when key.properties is present
             if (keystorePropertiesFile.exists()) {
@@ -56,7 +66,4 @@ android {
 
 flutter {
     source = "../.."
-    assets = [
-        "assets/pdfs/"
-    ]
 }

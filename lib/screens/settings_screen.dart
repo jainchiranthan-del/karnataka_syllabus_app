@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/auth_service.dart';
 import '../services/theme_notifier.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -7,30 +8,116 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
+      appBar: AppBar(
+        title: const Text('Settings'),
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF2563EB), Color(0xFF7C3AED)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+      ),
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
+              Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
+            ],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          ),
+        ),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (AuthService.instance.currentUser case final user?)
+                  _InfoCard(
+                    title: user.name,
+                    body: '${user.email}\n${user.grade}',
+                    action: TextButton.icon(
+                      onPressed: () => AuthService.instance.logout(),
+                      icon: const Icon(Icons.logout),
+                      label: const Text('Log out'),
+                    ),
+                  ),
+                if (AuthService.instance.currentUser != null)
+                  const SizedBox(height: 14),
+                _InfoCard(
+                  title: 'KAEdu AI Tutor',
+                  body:
+                      'Ask questions about your studies and get personalized, curriculum-grounded explanations.',
+                ),
+                const SizedBox(height: 14),
+                _InfoCard(
+                  title: 'Privacy',
+                  body:
+                      'AI responses are securely processed through the KAEdu backend.',
+                ),
+                const SizedBox(height: 14),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Theme',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text('Choose the look that feels best for you.'),
+                        const SizedBox(height: 12),
+                        _ThemeSelector(),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoCard extends StatelessWidget {
+  final String title;
+  final String body;
+  final Widget? action;
+
+  const _InfoCard({required this.title, required this.body, this.action});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Local assistant',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
+            if (action != null) action!,
             const SizedBox(height: 8),
-            const Text(
-              'This app uses a local, built-in assistant that answers questions from the packaged Karnataka syllabus and has friendly conversation responses.',
+            Text(
+              body,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
-            const SizedBox(height: 16),
-            const Text('No external APIs are used.'),
-            const SizedBox(height: 8),
-            const Text(
-              'If you want to add cloud AI later, that option can be re-enabled from here.',
-            ),
-            const Divider(height: 32),
-            const Text('Theme', style: TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            _ThemeSelector(),
           ],
         ),
       ),
@@ -53,27 +140,47 @@ class _ThemeSelectorState extends State<_ThemeSelector> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
       children: [
-        RadioListTile<ThemeMode>(
-          value: ThemeMode.system,
-          groupValue: _mode,
-          title: const Text('System'),
-          onChanged: (v) => _setMode(v ?? ThemeMode.system),
+        _ThemeChip(
+          label: 'System',
+          selected: _mode == ThemeMode.system,
+          onTap: () => _setMode(ThemeMode.system),
         ),
-        RadioListTile<ThemeMode>(
-          value: ThemeMode.light,
-          groupValue: _mode,
-          title: const Text('Light'),
-          onChanged: (v) => _setMode(v ?? ThemeMode.light),
+        _ThemeChip(
+          label: 'Light',
+          selected: _mode == ThemeMode.light,
+          onTap: () => _setMode(ThemeMode.light),
         ),
-        RadioListTile<ThemeMode>(
-          value: ThemeMode.dark,
-          groupValue: _mode,
-          title: const Text('Dark'),
-          onChanged: (v) => _setMode(v ?? ThemeMode.dark),
+        _ThemeChip(
+          label: 'Dark',
+          selected: _mode == ThemeMode.dark,
+          onTap: () => _setMode(ThemeMode.dark),
         ),
       ],
+    );
+  }
+}
+
+class _ThemeChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ThemeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onTap(),
     );
   }
 }

@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../services/chat_service.dart';
-import '../services/openai_service.dart';
-import '../services/custom_model_service.dart';
+import '../models/ai_tutor_request.dart';
+import '../services/ai_tutor_service.dart';
+import '../services/auth_service.dart';
+import '../services/tutor_context_service.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -40,10 +42,10 @@ class _TypingDots extends StatelessWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  final ChatService _service = ChatService();
-  final OpenAiService _openAi = OpenAiService();
-  final CustomModelService _custom = CustomModelService();
-  String _provider = 'openai'; // 'openai' | 'custom' | 'local'
+  final AiTutorService _tutorService = AiTutorService(
+    authTokenProvider: () => AuthService.instance.sessionToken,
+  );
+  final TutorContextService _contextService = TutorContextService();
   final TextEditingController _controller = TextEditingController();
   final List<Map<String, dynamic>> _messages = [];
   final ScrollController _scrollController = ScrollController();
@@ -55,15 +57,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _loadHistory();
-    _loadSettings();
-  }
-
-  Future<void> _loadSettings() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final p = prefs.getString('chat_provider') ?? 'openai';
-      setState(() => _provider = p);
-    } catch (_) {}
+    if (kDebugMode) debugPrint('CHAT_PROVIDER=kaedu_backend');
   }
 
   Future<void> _loadHistory() async {
@@ -115,41 +109,27 @@ class _ChatScreenState extends State<ChatScreen> {
 
     // start typing animation
     _startDotTimer();
+    if (kDebugMode) debugPrint('CHAT_REQUEST=backend');
     String reply;
     try {
-      if (_provider == 'custom') {
-        try {
-          reply = await _custom.sendMessage(text);
-        } catch (e) {
-          // fallback to local
-          reply =
-              'Custom provider error: ${e.toString()}\nFalling back to local responder.';
-          final local = await _service.sendMessage(text);
-          reply = '$reply\n\n$local';
-        }
-      } else if (_provider == 'local') {
-        reply = await _service.sendMessage(text);
-      } else {
-        // default: openai then custom then local
-        try {
-          final key = await _openAi.getApiKey();
-          if (key != null && key.trim().isNotEmpty) {
-            reply = await _openAi.sendMessage(text);
-          } else {
-            throw StateError('OpenAI key not set');
-          }
-        } catch (e) {
-          // try custom
-          try {
-            reply = await _custom.sendMessage(text);
-          } catch (_) {
-            // final fallback local
-            reply = await _service.sendMessage(text);
-          }
-        }
-      }
-    } catch (e) {
-      reply = 'Error while getting reply: ${e.toString()}';
+      final request = await _contextService.enrichRequest(
+        AiTutorRequest(
+          studentMessage: text,
+          conversationHistory: _messages
+              .take(_messages.length - 1)
+              .map(
+                (message) => AiTutorMessage(
+                  role: message['isUser'] == true ? 'user' : 'assistant',
+                  content: message['text'] as String? ?? '',
+                ),
+              )
+              .toList(),
+        ),
+      );
+      reply = (await _tutorService.send(request)).content;
+    } catch (error) {
+      if (kDebugMode) debugPrint('CHAT_BACKEND_EXCEPTION=${error.runtimeType}');
+      reply = 'AI Tutor is currently unavailable. Please try again.';
     }
     _stopDotTimer();
     final replyTime = DateTime.now().toIso8601String();
@@ -175,126 +155,51 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() => _dotPhase = 0);
   }
 
-  Future<void> _configureCustom(BuildContext context) async {
-    final currentEndpoint = await _custom.getEndpoint() ?? '';
-    final currentToken = await _custom.getToken() ?? '';
-    final endpointController = TextEditingController(text: currentEndpoint);
-    final tokenController = TextEditingController(text: currentToken);
-    final res = await showDialog<bool?>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Configure Custom Endpoint'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: endpointController,
-              decoration: const InputDecoration(labelText: 'Endpoint URL'),
-            ),
-            TextField(
-              controller: tokenController,
-              decoration: const InputDecoration(
-                labelText: 'Auth token (optional)',
-              ),
-              obscureText: true,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () async {
-              final e = endpointController.text.trim();
-              final t = tokenController.text.trim();
-              if (e.isEmpty) {
-                await _custom.clear();
-              } else {
-                await _custom.setEndpoint(e);
-                await _custom.setToken(t);
-              }
-              Navigator.of(ctx).pop(true);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    if (res == true) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Custom endpoint saved')));
-    }
-  }
-
-  Widget _buildBubble(Map<String, dynamic> m) {
-    final isUser = (m['isUser'] ?? false) as bool;
-    final text = (m['text'] ?? '') as String;
-    final time = m['time'] as String? ?? '';
+  Widget _buildBubble(Map<String, dynamic> message) {
+    final isUser = message['isUser'] == true;
+    final text = message['text'] as String? ?? '';
+    final time = message['time'] as String? ?? '';
     final displayTime = time.isNotEmpty
         ? DateTime.tryParse(time)?.toLocal().toString().split('.').first
         : '';
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: const Duration(milliseconds: 350),
-      builder: (context, val, child) {
-        final offset = 30 * (1 - val);
-        return Opacity(
-          opacity: val,
-          child: Transform.translate(
-            offset: Offset(isUser ? offset : -offset, 0),
-            child: child,
+    return Align(
+      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.75,
+        ),
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: isUser
+                ? Theme.of(context).colorScheme.primary
+                : Theme.of(context).cardColor,
+            borderRadius: BorderRadius.circular(12),
           ),
-        );
-      },
-      child: Align(
-        alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: MediaQuery.of(context).size.width * 0.75,
-          ),
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 6),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isUser
-                  ? Theme.of(context).colorScheme.primary
-                  : Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black12,
-                  blurRadius: 2,
-                  offset: const Offset(0, 1),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                text,
+                style: TextStyle(
+                  color: isUser
+                      ? Colors.white
+                      : Theme.of(context).textTheme.bodyMedium?.color,
                 ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  text,
-                  style: TextStyle(
-                    color: isUser
-                        ? Colors.white
-                        : Theme.of(context).textTheme.bodyMedium?.color,
-                  ),
-                ),
-                if (displayTime != null && displayTime.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6.0),
-                    child: Text(
-                      displayTime,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isUser ? Colors.white70 : Colors.black45,
-                      ),
+              ),
+              if (displayTime != null && displayTime.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    displayTime,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isUser ? Colors.white70 : Colors.black45,
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),
@@ -306,84 +211,10 @@ class _ChatScreenState extends State<ChatScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Chat'),
-        actions: [
-          PopupMenuButton<String>(
-            onSelected: (v) async {
-              if (v == 'configure_custom') {
-                await _configureCustom(context);
-                return;
-              }
-              setState(() => _provider = v);
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.setString('chat_provider', v);
-            },
-            itemBuilder: (ctx) => [
-              CheckedPopupMenuItem(
-                value: 'openai',
-                checked: _provider == 'openai',
-                child: const Text('Use OpenAI'),
-              ),
-              CheckedPopupMenuItem(
-                value: 'custom',
-                checked: _provider == 'custom',
-                child: const Text('Use Custom'),
-              ),
-              CheckedPopupMenuItem(
-                value: 'local',
-                checked: _provider == 'local',
-                child: const Text('Use Local'),
-              ),
-              const PopupMenuDivider(),
-              const PopupMenuItem(
-                value: 'configure_custom',
-                child: Text('Configure Custom Endpoint'),
-              ),
-            ],
-            icon: const Icon(Icons.settings),
-          ),
-          IconButton(
-            tooltip: 'OpenAI API Key',
-            icon: const Icon(Icons.vpn_key),
-            onPressed: () async {
-              final current = await _openAi.getApiKey() ?? '';
-              final controller = TextEditingController(text: current);
-              final res = await showDialog<bool?>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('OpenAI API Key'),
-                  content: TextField(
-                    controller: controller,
-                    decoration: const InputDecoration(hintText: 'sk-...'),
-                    obscureText: true,
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () {
-                        Navigator.of(ctx).pop(false);
-                      },
-                      child: const Text('Cancel'),
-                    ),
-                    TextButton(
-                      onPressed: () async {
-                        final v = controller.text.trim();
-                        if (v.isEmpty) {
-                          await _openAi.clearApiKey();
-                        } else {
-                          await _openAi.setApiKey(v);
-                        }
-                        Navigator.of(ctx).pop(true);
-                      },
-                      child: const Text('Save'),
-                    ),
-                  ],
-                ),
-              );
-              if (res == true) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('OpenAI key saved')),
-                );
-              }
-            },
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(right: 16),
+            child: Center(child: Text('KAEdu AI Tutor')),
           ),
         ],
       ),
